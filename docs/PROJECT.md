@@ -50,8 +50,8 @@ Stack: NestJS, Next.js, PostgreSQL, Drizzle, Redis + BullMQ, Dev Containers.
 ### M1: Foundation
 - [x] Dev Container
 - [x] Monorepo scaffold (API, web)
-- [ ] Database schema and migrations
-- [ ] Tenant API keys
+- [x] Database schema and migrations
+- [x] Tenant API keys
 
 ### M2: Delivery
 - [ ] Endpoints CRUD
