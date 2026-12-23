@@ -1,0 +1,21 @@
+services:
+  app:
+    image: mcr.microsoft.com/devcontainers/typescript-node:24
+    command: sleep infinity
+    volumes: ["..:/workspace:cached"]
+    environment:
+      DATABASE_URL: postgresql://app:app@db:5432/hookrelay
+      REDIS_URL: redis://redis:6379
+    depends_on: [db, redis]
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: hookrelay
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql"]
+  redis:
+    image: redis:8
+volumes:
+  pgdata:
