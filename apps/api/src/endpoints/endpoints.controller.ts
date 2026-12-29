@@ -1,38 +1,44 @@
-import { Body, Controller, Delete, Get, NotFoundException, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
-import { randomBytes } from 'node:crypto';
+import {
+  Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Req, UseGuards,
+} from '@nestjs/common';
 import { ApiKeyGuard } from '../auth/api-key.js';
-import { db } from '../db/index.js';
-import { endpoints } from '../db/schema.js';
-import { assertPublicUrl, encrypt } from './security.js';
+import { CreateEndpointDto, UpdateEndpointDto } from './endpoint.dto.js';
+import { EndpointsService } from './endpoints.service.js';
 
-const publicFields = { id: endpoints.id, url: endpoints.url, enabled: endpoints.enabled };
-type Req_ = { tenantId: string };
+type TenantRequest = { tenantId: string };
 
 @Controller('endpoints')
 @UseGuards(ApiKeyGuard)
 export class EndpointsController {
+  constructor(private readonly service: EndpointsService) {}
+
   @Post()
-  async create(@Req() req: Req_, @Body() body: { url?: string }) {
-    const url = await assertPublicUrl(body?.url);
-    const secret = `whsec_${randomBytes(32).toString('base64url')}`;
-    const [row] = await db.insert(endpoints)
-      .values({ tenantId: req.tenantId, url, secret: encrypt(secret) })
-      .returning(publicFields);
-    return { ...row, secret };
+  create(@Req() req: TenantRequest, @Body() dto: CreateEndpointDto) {
+    return this.service.create(req.tenantId, dto);
   }
 
   @Get()
-  list(@Req() req: Req_) {
-    return db.select(publicFields).from(endpoints).where(eq(endpoints.tenantId, req.tenantId));
+  list(@Req() req: TenantRequest) {
+    return this.service.list(req.tenantId);
+  }
+
+  @Get(':id')
+  get(@Req() req: TenantRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.service.get(req.tenantId, id);
+  }
+
+  @Patch(':id')
+  update(
+    @Req() req: TenantRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateEndpointDto,
+  ) {
+    return this.service.update(req.tenantId, id, dto);
   }
 
   @Delete(':id')
-  async disable(@Req() req: Req_, @Param('id', ParseUUIDPipe) id: string) {
-    const [row] = await db.update(endpoints).set({ enabled: false })
-      .where(and(eq(endpoints.id, id), eq(endpoints.tenantId, req.tenantId)))
-      .returning(publicFields);
-    if (!row) throw new NotFoundException();
-    return row;
+  @HttpCode(204)
+  disable(@Req() req: TenantRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.service.disable(req.tenantId, id);
   }
 }

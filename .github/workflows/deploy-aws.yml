@@ -1,0 +1,48 @@
+name: Release Hookrelay to AWS
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Hookrelay environment to release
+        type: choice
+        required: true
+        default: testing
+        options:
+          - testing
+          - production
+
+permissions: {}
+
+concurrency:
+  group: hookrelay-aws-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.AWS_RELEASE_REGION || 'us-east-1' }}
+      AWS_DEFAULT_REGION: ${{ vars.AWS_RELEASE_REGION || 'us-east-1' }}
+      AWS_PAGER: ""
+      HOOKRELAY_ENVIRONMENT: ${{ inputs.environment }}
+      AWS_STACK: HookrelayProduction
+      AWS_RELEASE_CONFIG_PARAMETER: ${{ vars.AWS_RELEASE_CONFIG_PARAMETER }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_RELEASE_ROLE_ARN }}
+          role-session-name: hookrelay-${{ github.run_id }}
+          aws-region: ${{ vars.AWS_RELEASE_REGION || 'us-east-1' }}
+      - name: Build, migrate, and release
+        shell: bash
+        run: bash infra/release.sh
