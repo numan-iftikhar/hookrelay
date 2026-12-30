@@ -54,9 +54,9 @@ Stack: NestJS, Next.js, PostgreSQL, Drizzle, Redis + BullMQ, Dev Containers.
 - [x] Tenant API keys
 
 ### M2: Delivery
-- [ ] Endpoints CRUD
-- [ ] Event ingestion with idempotency
-- [ ] Outbox relay
+- [x] Endpoints CRUD
+- [x] Event ingestion with idempotency
+- [x] Outbox relay
 - [ ] Worker with signing and timeouts
 
 ### M3: Reliability

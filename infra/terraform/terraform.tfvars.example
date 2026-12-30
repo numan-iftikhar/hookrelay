@@ -1,0 +1,7 @@
+# Testing uses a default CloudFront domain and needs no DNS inputs.
+environment       = "testing"
+github_repository = "numan-iftikhar/hookrelay"
+github_repository_ids = {
+  owner      = "93651617"
+  repository = "1512455894"
+}

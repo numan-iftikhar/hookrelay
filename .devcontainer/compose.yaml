@@ -17,5 +17,8 @@ services:
     volumes: ["pgdata:/var/lib/postgresql"]
   redis:
     image: redis:8
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: ["redisdata:/data"]
 volumes:
   pgdata:
+  redisdata:
