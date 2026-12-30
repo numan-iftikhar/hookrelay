@@ -45,18 +45,19 @@ api_image=$(build_image apps/api/Dockerfile "$api_repo")
 web_image=$(build_image apps/web/Dockerfile "$web_repo")
 
 register_revision() {
-  local base image
+  local base image definition
   base=$(output "$1")
   image="$2"
-  aws ecs describe-task-definition --task-definition "$base" --query taskDefinition |
-    jq --arg image "$image" '{
-      family, taskRoleArn, executionRoleArn, networkMode, containerDefinitions,
-      volumes, placementConstraints, requiresCompatibilities, cpu, memory, runtimePlatform
-    } | (.containerDefinitions[] | select(.name == "app").image) = $image' |
-    aws ecs register-task-definition --cli-input-json file:///dev/stdin \
-      --query 'taskDefinition.taskDefinitionArn' --output text
+  definition=$(
+    aws ecs describe-task-definition --task-definition "$base" --query taskDefinition --output json |
+      jq -ce --arg image "$image" '{
+        family, taskRoleArn, executionRoleArn, networkMode, containerDefinitions,
+        volumes, placementConstraints, requiresCompatibilities, cpu, memory, runtimePlatform
+      } | (.containerDefinitions[] | select(.name == "app").image) = $image'
+  )
+  aws ecs register-task-definition --cli-input-json "$definition" \
+    --query 'taskDefinition.taskDefinitionArn' --output text
 }
-
 migration_definition=$(register_revision BaseTaskMigrate "$api_image")
 network=$(jq -cn --arg subnets "$(output PublicSubnets)" --arg group "$(output MigrationSecurityGroupId)" \
   '{awsvpcConfiguration:{subnets:($subnets | split(",")),securityGroups:[$group],assignPublicIp:"ENABLED"}}')
