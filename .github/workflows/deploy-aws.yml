@@ -11,6 +11,10 @@ on:
         options:
           - testing
           - production
+      existing_image_tag:
+        description: Optional immutable ECR image tag to resume in testing
+        type: string
+        required: false
 
 permissions: {}
 
@@ -32,6 +36,7 @@ jobs:
       AWS_DEFAULT_REGION: ${{ vars.AWS_RELEASE_REGION || 'us-east-1' }}
       AWS_PAGER: ""
       HOOKRELAY_ENVIRONMENT: ${{ inputs.environment }}
+      HOOKRELAY_EXISTING_IMAGE_TAG: ${{ inputs.existing_image_tag }}
       AWS_STACK: HookrelayProduction
       AWS_RELEASE_CONFIG_PARAMETER: ${{ vars.AWS_RELEASE_CONFIG_PARAMETER }}
     steps:

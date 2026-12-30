@@ -41,8 +41,25 @@ build_image() {
   printf '%s@%s\n' "$repository" "$(jq -er '."containerimage.digest"' "$metadata")"
   rm -f "$metadata"
 }
-api_image=$(build_image apps/api/Dockerfile "$api_repo")
-web_image=$(build_image apps/web/Dockerfile "$web_repo")
+resolve_existing_image() {
+  local repository="$1" digest
+  digest=$(docker buildx imagetools inspect "$repository:$HOOKRELAY_EXISTING_IMAGE_TAG" |
+    awk '$1 == "Digest:" && !seen {print $2; seen=1}')
+  [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Could not resolve the immutable image digest for $repository" >&2; return 1; }
+  printf '%s@%s\n' "$repository" "$digest"
+}
+
+if [[ -n "${HOOKRELAY_EXISTING_IMAGE_TAG:-}" ]]; then
+  if [[ "${HOOKRELAY_ENVIRONMENT:-}" != testing || ! "$HOOKRELAY_EXISTING_IMAGE_TAG" =~ ^[a-f0-9]{40}-[0-9]+-[0-9]+$ ]]; then
+    echo 'Existing image tags must be immutable release tags and are supported only in testing.' >&2
+    exit 1
+  fi
+  api_image=$(resolve_existing_image "$api_repo")
+  web_image=$(resolve_existing_image "$web_repo")
+else
+  api_image=$(build_image apps/api/Dockerfile "$api_repo")
+  web_image=$(build_image apps/web/Dockerfile "$web_repo")
+fi
 
 register_revision() {
   local base image definition
@@ -76,20 +93,43 @@ if ! jq -e '.tasks[0].containers[] | select(.name == "app") | .exitCode == 0' <<
   exit 1
 fi
 
+service_on_revision() {
+  jq -e --arg revision "$2" '.services[0] |
+    .taskDefinition == $revision and .desiredCount == 1 and .runningCount == 1 and .pendingCount == 0 and
+    any(.deployments[]; .status == "PRIMARY" and .taskDefinition == $revision and .rolloutState == "COMPLETED")' \
+    <<< "$1" >/dev/null
+}
+
 release_service() {
-  local service="$cluster-$1" revision state
+  local service="$cluster-$1" revision state current_revision current_image attempt
+  state=$(aws ecs describe-services --cluster "$cluster" --services "$service" --output json)
+  current_revision=$(jq -er '.services[0].taskDefinition' <<< "$state")
+  if service_on_revision "$state" "$current_revision"; then
+    current_image=$(aws ecs describe-task-definition --task-definition "$current_revision" \
+      --query 'taskDefinition.containerDefinitions[?name==`app`].image | [0]' --output text)
+    if [[ "$current_image" == "$3" ]]; then
+      echo "$service is already stable at $current_revision with the requested image"
+      return
+    fi
+  fi
   revision=$(register_revision "$2" "$3")
   aws ecs update-service --cluster "$cluster" --service "$service" \
     --task-definition "$revision" --desired-count 1 >/dev/null
   aws ecs wait services-stable --cluster "$cluster" --services "$service"
-  state=$(aws ecs describe-services --cluster "$cluster" --services "$service")
-  jq -e --arg revision "$revision" '.services[0] |
-    .taskDefinition == $revision and .runningCount == 1 and
-    any(.deployments[]; .status == "PRIMARY" and .taskDefinition == $revision and .rolloutState == "COMPLETED")' \
-    <<< "$state" >/dev/null || { echo "$service did not stabilize on the requested task revision" >&2; return 1; }
-  echo "$service is stable at $revision"
+  # The ECS waiter can return before the primary deployment reports COMPLETED.
+  for ((attempt = 0; attempt < 18; attempt++)); do
+    state=$(aws ecs describe-services --cluster "$cluster" --services "$service" --output json)
+    if service_on_revision "$state" "$revision"; then
+      echo "$service is stable at $revision"
+      return
+    fi
+    if jq -e --arg revision "$revision" 'any(.services[0].deployments[];
+        .taskDefinition == $revision and .rolloutState == "FAILED")' <<< "$state" >/dev/null; then break; fi
+    sleep 10
+  done
+  echo "$service did not stabilize on the requested task revision" >&2
+  return 1
 }
-
 release_service api BaseTaskApi "$api_image"
 release_service worker BaseTaskWorker "$api_image"
 release_service web BaseTaskWeb "$web_image"
