@@ -23,6 +23,14 @@ Multi-tenant webhook delivery platform: applications send events, and Hookrelay 
 
 PostgreSQL holds the durable delivery state. Redis schedules work. Delivery is at least once, so receivers should deduplicate using the event ID. An event accepted when no endpoints are enabled has no deliveries.
 
+### Delivery trade-offs
+
+**Why an outbox?** PostgreSQL and Redis cannot be committed together in the event request. A direct database write followed by a queue write could leave an accepted event without a job if the queue write fails. Hookrelay instead commits the event, deliveries and outbox rows in one PostgreSQL transaction. The relay queues committed outbox rows later; if Redis is unavailable, the pending rows can be relayed after it recovers. This adds database writes and relay latency, and the relay and sweeper need to remain operational.
+
+**Why at least once?** If a receiver processes a webhook but the response is lost, Hookrelay cannot tell whether the receiver applied it. Retrying favors recovery but can send the same event again. Receivers should store `X-Hookrelay-Event-Id` in the appropriate receiver or tenant scope and make deduplication atomic with their business change where possible. Ingestion idempotency keys prevent duplicate events at the API; they do not eliminate duplicate webhook attempts.
+
+**Why not exactly once?** Hookrelay cannot atomically commit its delivery status and a customer's independent database or side effects. Exactly-once processing would require cooperation from the receiver; it is outside the v1 scope. Retries are bounded: a delivery can become dead if attempts are exhausted, and an operator can replay it. At-least-once describes the delivery model, not a promise that an unavailable or disabled endpoint will eventually succeed.
+
 ### Key guarantees
 - **Tenant isolation**: every tenant query is filtered by `tenant_id`.
 - **At-least-once delivery**: consumers deduplicate using `X-Hookrelay-Event-Id`.
