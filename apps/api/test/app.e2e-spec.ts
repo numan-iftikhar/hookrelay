@@ -10,6 +10,8 @@ describe('AppController (e2e)', () => {
     const inDevContainer = process.cwd().startsWith('/workspace/');
     process.env.DATABASE_URL ??= `postgresql://app:app@${inDevContainer ? 'db' : '127.0.0.1'}:5432/hookrelay`;
     process.env.REDIS_URL ??= `redis://${inDevContainer ? 'redis' : '127.0.0.1'}:6379`;
+    process.env.RUN_WORKER = 'false';
+    process.env.RUN_SWEEPER = 'false';
     const { AppModule } = await import('../src/app.module.js');
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],

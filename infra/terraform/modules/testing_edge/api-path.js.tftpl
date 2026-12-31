@@ -1,0 +1,10 @@
+function handler(event) {
+  var request = event.request;
+  var prefix = ${jsonencode(api_prefix)};
+
+  if (request.uri === prefix || request.uri.indexOf(prefix + '/') === 0) {
+    request.uri = request.uri.slice(prefix.length) || '/';
+  }
+
+  return request;
+}

@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { tenants } from '../db/schema.js';
+import { setContextTenantId } from '../observability/request-context.js';
 
 export const hashKey = (key: string) => createHash('sha256').update(key).digest('hex');
 export const newKey = () => `hk_${randomBytes(32).toString('base64url')}`;
@@ -19,6 +20,7 @@ export class ApiKeyGuard implements CanActivate {
     if (!tenant) throw new UnauthorizedException();
 
     req.tenantId = tenant.id;
+    setContextTenantId(tenant.id);
     return true;
   }
 }

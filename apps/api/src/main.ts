@@ -1,10 +1,17 @@
+import { existsSync } from 'node:fs';
 import { NestFactory } from '@nestjs/core';
 
-process.loadEnvFile();
+if (existsSync('.env')) {
+  process.loadEnvFile();
+}
 
 async function bootstrap() {
-  const { AppModule } = await import('./app.module.js');
-  const app = await NestFactory.create(AppModule);
+  const [{ AppModule }, { JsonLogger }] = await Promise.all([
+    import('./app.module.js'),
+    import('./observability/logger.js'),
+  ]);
+  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  app.useLogger(new JsonLogger());
   app.enableShutdownHooks();
   await app.listen(process.env.PORT ?? 3000);
 }
