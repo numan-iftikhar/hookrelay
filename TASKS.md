@@ -26,3 +26,6 @@ M1 (Dev Container, scaffold, schema, API keys) is done.
 - [x] 11. Deployment. Propose hosting options and costs first.
 - [x] 12. Structured logs, metrics, tracing, health checks.
 - [x] 13. Load test; put real results and setup steps in the README.
+
+## Follow-up verification
+- [x] 14. Run an end-to-end receiver failure, automatic retry, dead-letter and replay test using isolated PostgreSQL and Redis instances.
