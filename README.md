@@ -2,15 +2,26 @@
 
 Multi-tenant webhook delivery platform: applications send events, and Hookrelay delivers them reliably to their customers' HTTPS endpoints.
 
+## Features
+
+- Tenant accounts, API key authentication, and tenant-scoped data access.
+- HTTPS endpoint registration, event ingestion, delivery history, and manual replay.
+- Automatic retries, recovery of overdue deliveries, and per-tenant rate limiting.
+- A dashboard for managing endpoints and inspecting events and delivery attempts.
+- Signed webhook requests, encrypted endpoint secrets, and destination validation.
+- Health checks, structured logs, metrics, and an AWS release workflow.
+
 ## Architecture
 
-```text
-Client -> API (NestJS) -> Postgres (events + deliveries + outbox in one transaction)
-Outbox Relay -> Redis queue `deliveries` (BullMQ, jobId = outbox.id)
-Worker -> SSRF-safe HTTP POST (HMAC-SHA256 signed) -> customer URL -> delivery_attempts
-Sweeper -> re-queues stuck pending / overdue failed deliveries via new outbox rows
-Dashboard (Next.js) -> HttpOnly cookie auth proxy -> API
-```
+![Hookrelay architecture showing the API, PostgreSQL, Redis queue, worker, sweeper, and customer endpoint](docs/images/architecture.svg)
+
+1. A client sends an event to the NestJS API. The API writes the event, a delivery for each enabled endpoint, and corresponding outbox records in a single PostgreSQL transaction.
+2. The outbox relay reads committed records and enqueues delivery jobs in the Redis-backed BullMQ `deliveries` queue. The outbox ID is used as the job ID.
+3. The worker signs and sends each webhook over HTTPS, records its attempts and status in PostgreSQL, and schedules retries when needed.
+4. The sweeper finds stuck or overdue deliveries and creates new outbox records so they can be queued again. Failed or dead deliveries can also be replayed through the API.
+5. The Next.js dashboard uses an HttpOnly session cookie and server-side proxy to call the API. Tenant API requests are authenticated with bearer API keys.
+
+PostgreSQL holds the durable delivery state. Redis schedules work. Delivery is at least once, so receivers should deduplicate using the event ID. An event accepted when no endpoints are enabled has no deliveries.
 
 ### Key guarantees
 - **Tenant isolation**: every tenant query is filtered by `tenant_id`.
@@ -24,6 +35,7 @@ Dashboard (Next.js) -> HttpOnly cookie auth proxy -> API
 
 - `apps/api` — NestJS 12 API, outbox relay, BullMQ worker, sweeper, Drizzle schema/migrations, observability
 - `apps/web` — Next.js 16 dashboard with HttpOnly API-key session cookie and server-side proxy
+- `infra/terraform` — AWS infrastructure and provisioning runbook
 - `scripts/load-test.mjs` — zero-dependency load test script
 - `docs/DEPLOYMENT.md` — Railway deployment guide and cost estimate
 - `.github/workflows/ci.yml` — GitHub Actions CI pipeline
@@ -38,10 +50,7 @@ pnpm install
 pnpm --dir apps/api exec drizzle-kit migrate
 ```
 
-Configure `apps/api/.env` (never commit secrets):
-```bash
-SECRET_ENCRYPTION_KEY=$(openssl rand -base64 32)
-```
+Create `apps/api/.env` with a stable base64-encoded 32-byte `SECRET_ENCRYPTION_KEY`. Generate a value with `openssl rand -base64 32` and store it securely. The key must remain available to both the API and worker so existing endpoint secrets can be decrypted. Never commit it. The Dev Container supplies `DATABASE_URL` and `REDIS_URL`.
 
 Run the API (includes relay, worker, and sweeper by default in dev):
 ```bash
@@ -50,14 +59,50 @@ pnpm --dir apps/api start:dev
 
 Run the dashboard:
 ```bash
-API_URL=http://127.0.0.1:3000 pnpm --dir apps/web dev
+PORT=3001 API_URL=http://127.0.0.1:3000 pnpm --dir apps/web dev
 ```
 
-To run the worker as a separate process:
+Open the dashboard at `http://localhost:3001`. Create an account or sign in with an existing API key.
+
+To run the worker as a separate process, build the API first. Both processes need the database, Redis, and encryption key configuration.
+
 ```bash
+pnpm --dir apps/api build
 RUN_WORKER=false RUN_SWEEPER=false pnpm --dir apps/api start:prod
+# In a separate terminal with the same configuration
 pnpm --dir apps/api start:worker
 ```
+
+## Send your first event
+
+The following examples use the local API. Create a tenant and save the returned `apiKey` securely. It is returned only once.
+
+```bash
+curl -X POST http://localhost:3000/tenants \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Example tenant"}'
+```
+
+Set `HOOKRELAY_API_KEY` in your shell to the returned key, then register a publicly reachable HTTPS endpoint. Save the returned signing secret securely. It is returned only on creation.
+
+```bash
+curl -X POST http://localhost:3000/endpoints \
+  -H "Authorization: Bearer $HOOKRELAY_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://your-domain.example/webhooks"}'
+```
+
+Replace the example URL with your receiver before running the request. Submit an event with a key unique to this event within your tenant.
+
+```bash
+curl -X POST http://localhost:3000/events \
+  -H "Authorization: Bearer $HOOKRELAY_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: order-123-created' \
+  -d '{"type":"order.created","payload":{"orderId":"123"}}'
+```
+
+The API returns `202` and an event ID when it accepts the event. Check the dashboard or `GET /events/:id` for delivery status. Reusing the key with the same type and payload returns the original event ID. A different body returns `409`.
 
 ## Verification commands
 
