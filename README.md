@@ -2,6 +2,10 @@
 
 Multi-tenant webhook delivery platform: applications send events, and Hookrelay delivers them reliably to their customers' HTTPS endpoints.
 
+## Demo
+
+[Watch the Hookrelay demo on Google Drive](https://drive.google.com/file/d/12L6fLKkFIiT3GWM1--WQZZCjaiJxGHrC/view?usp=drive_link).
+
 ## Features
 
 - Tenant accounts, API key authentication, and tenant-scoped data access.

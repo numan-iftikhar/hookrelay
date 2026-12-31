@@ -31,3 +31,5 @@ M1 (Dev Container, scaffold, schema, API keys) is done.
 - [x] 14. Run an end-to-end receiver failure, automatic retry, dead-letter and replay test using isolated PostgreSQL and Redis instances.
 - [x] 15. Measure delivery-path throughput, API latency and receiver failure recovery under load; document the setup and results.
 - [x] 16. Review the architecture diagram and explain outbox, at-least-once delivery and the exactly-once trade-off in the README.
+- [x] 17. Add the provided demo video link to the README.
+- [ ] 18. Verify the demo video is accessible to viewers with the link.
