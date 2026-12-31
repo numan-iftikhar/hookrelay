@@ -138,6 +138,30 @@ API_URL=http://127.0.0.1:3099 EVENTS=1000 CONCURRENCY=50 WAIT_FOR_DELIVERY=false
 
 > Delivery-path throughput against a real external HTTPS receiver depends on receiver latency, `WORKER_CONCURRENCY`, and `TENANT_DELIVERY_RATE_LIMIT`.
 
+### Delivery-path measurements
+
+Measured on 2027-01-01 in the local Dev Container: Linux ARM64, 8 visible CPUs, approximately 7.8 GiB RAM, Node 24.22.3, PostgreSQL 18.7 and Redis 8.12.2. These are single runs, not capacity guarantees. The API, worker, client and local HTTP receiver shared the container environment. Redis was a separate disposable instance with persistence disabled; this does not measure the production Redis durability configuration.
+
+Each run submitted 200 events with concurrency 20 to a fresh tenant with one endpoint. The worker concurrency was 10, ingestion and delivery limits were both 10,000 per second, the retry base was 500 ms, and the maximum attempts was 3. API p95 measures request start through reading the response body. Delivery throughput is delivered events divided by elapsed time from the start of submission until polling observed all deliveries in a terminal state; it includes ingestion, relay polling and retries, and is not steady-state throughput.
+
+| Receiver behavior | Accepted / rejected / transport errors | API throughput | API p95 | Delivered / dead | Delivery window | Delivery throughput | Recorded attempts |
+| --- | --- | ---: | ---: | --- | ---: | ---: | --- |
+| Always 200 | 200 / 0 / 0 | 942.02 events/s | 35.25 ms | 200 / 0 | 838 ms | 238.70 events/s | 200 × 200 |
+| First request per event returns 500, then 200 | 200 / 0 / 0 | 885.22 events/s | 50.13 ms | 200 / 0 | 1,259 ms | 158.83 events/s | 200 × 500, 200 × 200 |
+
+All 200 receiver failures in the second run recovered through automatic retries. This short, local test does not establish behavior under sustained overload, database or Redis outages, or external HTTPS receiver latency.
+
+To reproduce, provision an empty **dedicated disposable PostgreSQL database and Redis instance**, with no other application processes or data. Apply the existing API migrations, build the API, and run from `apps/api`:
+
+```bash
+pnpm exec drizzle-kit migrate  # set DATABASE_URL to the disposable database first
+pnpm build
+ISOLATED_LOAD_TEST=true DATABASE_URL='<dedicated PostgreSQL URL>' REDIS_URL='<dedicated Redis URL>' EVENTS=200 CONCURRENCY=20 node scripts/delivery-load-test.mjs
+ISOLATED_LOAD_TEST=true DATABASE_URL='<dedicated PostgreSQL URL>' REDIS_URL='<dedicated Redis URL>' EVENTS=200 CONCURRENCY=20 FAIL_FIRST=true node scripts/delivery-load-test.mjs
+```
+
+The benchmark starts an API and worker, creates test data, and inserts an encrypted endpoint pointing to its local receiver. Its test-only private-target override is not available in production. It leaves data in the disposable database. The older `scripts/load-test.mjs` measures ingestion only; it does not configure a receiver.
+
 ## Deployment
 
 Use the [Terraform runbook](infra/terraform/README.md) to provision AWS testing or production. Release the application through the separate [GitHub Actions workflow](.github/workflows/deploy-aws.yml). The [Railway guide](docs/DEPLOYMENT.md) documents the earlier deployment option.
